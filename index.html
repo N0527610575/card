@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>כרטיס גירוד זוגי</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.css" />
+    
+    <style>
+        :root {
+            --primary: #ff477e;
+        }
+
+        body {
+            font-family: 'Rubik', sans-serif;
+            background-color: #ffeff3;
+            background-image: radial-gradient(#ffb3c6 1px, transparent 1px);
+            background-size: 20px 20px;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        header {
+            text-align: center;
+            margin-top: 30px;
+            margin-bottom: 10px;
+        }
+
+        h1 {
+            color: var(--primary);
+            font-size: 2rem;
+            margin: 0 0 10px 0;
+            text-shadow: 1px 1px 0 white;
+        }
+
+        #statusText {
+            background: white;
+            padding: 8px 20px;
+            border-radius: 30px;
+            font-weight: 600;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+        }
+
+        .swiper {
+            width: 100%;
+            height: 480px;
+            padding-top: 20px;
+        }
+
+        .swiper-slide {
+            width: 300px;
+            height: 400px;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(255, 71, 126, 0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            border: 4px solid white;
+        }
+
+        /* תוכן הכרטיס (הפרס שמתחת) */
+        .prize-container {
+            width: 270px;
+            height: 370px;
+            background: #fff9fa;
+            border: 2px dashed #ffb3c6;
+            border-radius: 15px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        .prize-icon { font-size: 4rem; margin-bottom: 15px; }
+        .prize-text { font-size: 1.6rem; font-weight: 800; color: var(--primary); }
+
+        /* הקנבס של הגירוד */
+        canvas {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            border-radius: 15px;
+            touch-action: none; /* קריטי למובייל - מונע גלילה בטעות */
+            cursor: pointer;
+        }
+
+        .locked {
+            filter: grayscale(1);
+            opacity: 0.8;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>ההפתעה שלנו ❤️</h1>
+        <div id="statusText">בחר כרטיס וגרד אותו</div>
+    </header>
+
+    <div class="swiper mySwiper">
+        <div class="swiper-wrapper" id="cardContainer">
+            </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+    <script>
+        const STORAGE_KEY = 'scratch_daily_lock';
+        const TOTAL_CARDS = 100;
+        
+        // פרסים
+        const prizes = [
+            { text: "מזמינים פיצה בצפת!", icon: "🍕", win: true },
+            { text: "סרט - שולמית חיה בוחרת!", icon: "🎬", win: true },
+            { text: "ערב סושי (הכנה ליפן!)", icon: "🍣", win: true },
+            { text: "מסאז' מפנק 15 דקות", icon: "💆‍♀️", win: true },
+            { text: "פטור מלא מכלים!", icon: "✨", win: true },
+            { text: "ארוחת בוקר למיטה", icon: "🥞", win: true },
+            { text: "לא נורא, קח חיבוק", icon: "🫂", win: false },
+            { text: "אין פרס היום...", icon: "🤷‍♂️", win: false },
+            { text: "נסה שוב מחר", icon: "🍀", win: false }
+        ];
+
+        let audioCtx;
+        
+        function getToday() {
+            return new Date().toDateString();
+        }
+
+        function isLocked() {
+            return localStorage.getItem(STORAGE_KEY) === getToday();
+        }
+
+        function lockGame() {
+            localStorage.setItem(STORAGE_KEY, getToday());
+            document.getElementById('statusText').innerText = "גירדת היום! חזור מחר 👋";
+            
+            // נעילת כל הכרטיסים האחרים
+            document.querySelectorAll('.swiper-slide').forEach(slide => {
+                slide.classList.add('locked');
+            });
+        }
+
+        // צליל גירוד
+        function playSound() {
+            try {
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+
+                const buffer = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.05, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+
+                const noise = audioCtx.createBufferSource();
+                noise.buffer = buffer;
+
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'highpass';
+                filter.frequency.value = 1000;
+
+                const gain = audioCtx.createGain();
+                gain.gain.setValueAtTime(0.03, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.04);
+
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(audioCtx.destination);
+                noise.start();
+            } catch (e) {}
+        }
+
+        function initApp() {
+            const container = document.getElementById('cardContainer');
+            const lockedToday = isLocked();
+
+            if (lockedToday) {
+                document.getElementById('statusText').innerText = "כבר פתחת היום כרטיס! ⏳";
+            }
+
+            for (let i = 0; i < TOTAL_CARDS; i++) {
+                // בחירת פרס אקראי (30% סיכוי לזכייה בערך)
+                const isWin = Math.random() < 0.35;
+                const availablePrizes = prizes.filter(p => p.win === isWin);
+                const prize = availablePrizes[Math.floor(Math.random() * availablePrizes.length)];
+
+                // יצירת האלמנטים
+                const slide = document.createElement('div');
+                slide.className = 'swiper-slide';
+                if (lockedToday) slide.classList.add('locked');
+
+                const prizeDiv = document.createElement('div');
+                prizeDiv.className = 'prize-container';
+                prizeDiv.innerHTML = `<div class="prize-icon">${prize.icon}</div><div class="prize-text">${prize.text}</div>`;
+
+                const canvas = document.createElement('canvas');
+                // גודל קבוע ומוגדר מראש (פותר את בעיות הטעינה)
+                canvas.width = 270;
+                canvas.height = 370;
+                canvas.classList.add('swiper-no-swiping'); // מונע החלקה כשמגרדים
+
+                slide.appendChild(prizeDiv);
+                slide.appendChild(canvas);
+                container.appendChild(slide);
+
+                setupCanvas(canvas, isWin, lockedToday);
+            }
+
+            // הפעלת סליידר
+            new Swiper(".mySwiper", {
+                effect: "cards",
+                grabCursor: true,
+                centeredSlides: true,
+                slidesPerView: "auto",
+                noSwiping: true,
+                noSwipingClass: 'swiper-no-swiping'
+            });
+        }
+
+        function setupCanvas(canvas, isWin, lockedToday) {
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            
+            // ציור הציפוי הכסוף
+            ctx.fillStyle = '#c0c0c0';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // טקסטורה
+            for(let i = 0; i < 2000; i++) {
+                ctx.fillStyle = Math.random() > 0.5 ? '#a9a9a9' : '#d3d3d3';
+                ctx.fillRect(Math.random() * canvas.width, Math.random() * canvas.height, 2, 2);
+            }
+
+            ctx.fillStyle = "#2d3748";
+            ctx.font = "bold 26px Rubik";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("✨ גרד כאן ✨", canvas.width / 2, canvas.height / 2);
+
+            if (lockedToday) return;
+
+            let isDrawing = false;
+            let confettiShot = false;
+            let currentCardActive = false; // האם התחלנו לגרד את הכרטיס הספציפי הזה?
+
+            function getPos(e) {
+                const rect = canvas.getBoundingClientRect();
+                return {
+                    x: e.clientX - rect.left,
+                    y: e.clientY - rect.top
+                };
+            }
+
+            function scratch(e) {
+                if (!isDrawing) return;
+
+                // ברגע שמתחילים לגרד: נועלים הכל כדי שלא יגרדו כרטיס אחר
+                if (!currentCardActive) {
+                    if (isLocked()) {
+                        isDrawing = false;
+                        return; // אם כבר גירדנו כרטיס אחר היום, חסום
+                    }
+                    currentCardActive = true;
+                    lockGame();
+                    // מחזיר את הכרטיס הנוכחי למצב פעיל כדי שאפשר יהיה להמשיך לגרד אותו
+                    canvas.parentElement.classList.remove('locked'); 
+                }
+
+                const pos = getPos(e);
+                ctx.globalCompositeOperation = 'destination-out';
+                ctx.beginPath();
+                ctx.arc(pos.x, pos.y, 25, 0, Math.PI * 2);
+                ctx.fill();
+                
+                playSound();
+            }
+
+            function checkWin() {
+                if (confettiShot || !isWin) return;
+
+                const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+                let clear = 0;
+                for (let i = 3; i < pixels.length; i += 16) {
+                    if (pixels[i] === 0) clear++;
+                }
+
+                // אם נחשף יותר מ-35% ויש זכייה -> קונפטי! (הגירוד לא נעצר)
+                if ((clear / (pixels.length / 16)) > 0.35) {
+                    confettiShot = true;
+                    confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } });
+                }
+            }
+
+            // Pointer Events - עובד חלק גם בעכבר וגם במסכי מגע
+            canvas.addEventListener('pointerdown', (e) => {
+                isDrawing = true;
+                canvas.setPointerCapture(e.pointerId);
+                scratch(e);
+            });
+
+            canvas.addEventListener('pointermove', (e) => {
+                if (isDrawing) scratch(e);
+            });
+
+            canvas.addEventListener('pointerup', (e) => {
+                isDrawing = false;
+                canvas.releasePointerCapture(e.pointerId);
+                if (currentCardActive) checkWin();
+            });
+
+            canvas.addEventListener('pointercancel', () => {
+                isDrawing = false;
+            });
+        }
+
+        // טעינת האפליקציה רק כשהעמוד מוכן לגמרי
+        document.addEventListener('DOMContentLoaded', initApp);
+    </script>
+</body>
+</html>
